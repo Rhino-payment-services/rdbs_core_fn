@@ -32,6 +32,10 @@ import type { Transaction } from '@/lib/types/api'
 import { getDisplayNetAmount } from '@/lib/utils/transactionNetDisplay'
 import { downloadProofOfPayment } from '@/lib/utils/proofOfPaymentPdf'
 import { useManualTransactionStatusCheck } from '@/lib/hooks/useTransactions'
+import {
+  getTransactionStatusBadgeConfig,
+  isAmbiguousSuspense,
+} from '@/lib/utils/transactions'
 import toast from 'react-hot-toast'
 
 function isCollectionTxn(tx: Transaction | any): boolean {
@@ -190,19 +194,9 @@ const CustomerTransactions = ({
     }
   }
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'COMPLETED':
-        return <Badge className="bg-green-100 text-green-800 border-green-200">Completed</Badge>
-      case 'PENDING':
-        return <Badge className="bg-yellow-100 text-yellow-800 border-yellow-200">Pending</Badge>
-      case 'FAILED':
-        return <Badge className="bg-red-100 text-red-800 border-red-200">Failed</Badge>
-      case 'CANCELLED':
-        return <Badge className="bg-gray-100 text-gray-800 border-gray-200">Cancelled</Badge>
-      default:
-        return <Badge variant="outline">{status}</Badge>
-    }
+  const getStatusBadge = (transaction: Transaction | any) => {
+    const config = getTransactionStatusBadgeConfig(transaction)
+    return <Badge className={`${config.color} border`}>{config.label}</Badge>
   }
 
   const getPartnerBadge = (transaction: Transaction) => {
@@ -567,7 +561,7 @@ const CustomerTransactions = ({
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col gap-1 items-start">
-                        {getStatusBadge(transaction.status)}
+                        {getStatusBadge(transaction)}
                         {uncredited && (
                           <Badge className="bg-amber-100 text-amber-900 border-amber-200 text-[10px]">
                             Wallet not credited
@@ -588,13 +582,16 @@ const CustomerTransactions = ({
                             meta.queuePosition ??
                             meta.queueIndex
                           const debited = meta.debitAppliedAt || meta.debitAmount != null
-                          const refunded = meta.refundAppliedAt || meta.refundAmount != null
-                          if (queue == null && !debited && !refunded) return null
+                          const suspense = isAmbiguousSuspense(transaction as any)
+                          const refunded =
+                            !suspense &&
+                            (meta.refundAppliedAt || meta.refundAmount != null)
+                          if (queue == null && !debited && !refunded && !suspense) return null
                           return (
                             <span className="text-[10px] text-gray-400 mt-0.5">
                               {queue != null ? `Q#${String(queue)} ` : ''}
                               {debited ? 'Debited ' : ''}
-                              {refunded ? 'Refunded' : ''}
+                              {suspense ? 'Held' : refunded ? 'Refunded' : ''}
                             </span>
                           )
                         })()}

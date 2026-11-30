@@ -20,7 +20,8 @@ import {
 import { 
   formatAmount, 
   formatDate, 
-  getStatusBadgeConfig, 
+  getTransactionStatusBadgeConfig,
+  isAmbiguousSuspense,
   getTypeDisplay, 
   getChannelDisplay,
   shortenTransactionId
@@ -54,6 +55,7 @@ export const TransactionDetailsModal = ({
   const [showOverrideSection, setShowOverrideSection] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   const [overrideProcessing, setOverrideProcessing] = useState(false)
+  const [overrideTarget, setOverrideTarget] = useState<'SUCCESS' | 'FAILED'>('SUCCESS')
 
   const [proofLoading, setProofLoading] = useState(false)
 
@@ -81,7 +83,11 @@ export const TransactionDetailsModal = ({
       const res = await fetch('/api/transactions/status-override', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transactionId: transaction.id, reason: overrideReason.trim() }),
+        body: JSON.stringify({
+          transactionId: transaction.id,
+          reason: overrideReason.trim(),
+          targetStatus: overrideTarget,
+        }),
       })
       const data = await res.json()
 
@@ -90,12 +96,17 @@ export const TransactionDetailsModal = ({
         return
       }
 
-      toast.success('Transaction status overridden to SUCCESS')
+      toast.success(`Transaction status overridden to ${overrideTarget}`)
       setShowOverrideSection(false)
       setOverrideReason('')
+      setOverrideTarget('SUCCESS')
 
       if (onTransactionUpdated && data.transaction) {
-        onTransactionUpdated({ ...transaction, ...data.transaction, status: 'SUCCESS' })
+        onTransactionUpdated({
+          ...transaction,
+          ...data.transaction,
+          status: overrideTarget,
+        })
       } else {
         onOpenChange(false)
       }
@@ -107,6 +118,8 @@ export const TransactionDetailsModal = ({
   }
 
   if (!transaction) return null
+
+  const isSuspense = isAmbiguousSuspense(transaction)
 
   const {
     rukapayFee,
@@ -177,7 +190,9 @@ export const TransactionDetailsModal = ({
               ? 'bg-green-50 border-green-200' 
               : transaction.status === 'FAILED'
               ? 'bg-red-50 border-red-200'
-              : transaction.status === 'PENDING'
+              : isSuspense
+              ? 'bg-amber-50 border-amber-300'
+              : transaction.status === 'PENDING' || transaction.status === 'PROCESSING'
               ? 'bg-yellow-50 border-yellow-200'
               : 'bg-gray-50 border-gray-200'
           }`}>
@@ -186,6 +201,8 @@ export const TransactionDetailsModal = ({
                 <CheckCircle className="h-8 w-8 text-green-600" />
               ) : transaction.status === 'FAILED' ? (
                 <XCircle className="h-8 w-8 text-red-600" />
+              ) : isSuspense ? (
+                <AlertTriangle className="h-8 w-8 text-amber-600" />
               ) : (
                 <Info className="h-8 w-8 text-yellow-600" />
               )}
@@ -195,30 +212,59 @@ export const TransactionDetailsModal = ({
                     ? 'text-green-900' 
                     : transaction.status === 'FAILED'
                     ? 'text-red-900'
+                    : isSuspense
+                    ? 'text-amber-900'
                     : 'text-yellow-900'
                 }`}>
-                  Transaction {transaction.status === 'SUCCESS' ? 'Completed' : transaction.status === 'FAILED' ? 'Failed' : transaction.status}
+                  Transaction {transaction.status === 'SUCCESS' ? 'Completed' : transaction.status === 'FAILED' ? 'Failed' : isSuspense ? 'Suspense' : transaction.status}
                 </h3>
                 <p className={`text-sm ${
                   transaction.status === 'SUCCESS' 
                     ? 'text-green-700' 
                     : transaction.status === 'FAILED'
                     ? 'text-red-700'
+                    : isSuspense
+                    ? 'text-amber-800'
                     : 'text-yellow-700'
                 }`}>
                   {transaction.status === 'SUCCESS' 
                     ? 'This transaction was processed successfully'
                     : transaction.status === 'FAILED'
                     ? 'This transaction could not be completed'
+                    : isSuspense
+                    ? 'Funds held pending partner verification — do not retry until resolved'
                     : 'This transaction is being processed'
                   }
                 </p>
               </div>
               {(() => {
-                const statusConfig = getStatusBadgeConfig(transaction.status)
+                const statusConfig = getTransactionStatusBadgeConfig(transaction)
                 return <Badge className={`${statusConfig.color} border`}>{statusConfig.label}</Badge>
               })()}
             </div>
+
+            {/* Suspense / ambiguous hold reason */}
+            {isSuspense && (
+              <div className="mt-4 p-3 bg-amber-100 border border-amber-300 rounded">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="h-5 w-5 text-amber-700 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="font-semibold text-amber-900 text-sm">Held — verify with partner:</p>
+                    <p className="text-amber-900 text-sm mt-1 font-medium">
+                      {String(
+                        transaction.metadata?.ambiguousReason ||
+                          transaction.errorMessage ||
+                          transaction.metadata?.externalMessage ||
+                          'Partner response timed out. Outcome unknown.',
+                      )}
+                    </p>
+                    <p className="text-amber-800 text-xs mt-1 italic">
+                      Wallet debit is held. Confirm with the partner before marking successful or failed.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Failure Reason */}
             {transaction.status === 'FAILED' && (
@@ -266,57 +312,107 @@ export const TransactionDetailsModal = ({
             )}
 
             {/* Super-admin status override */}
-            {isSuperAdmin && transaction.status === 'FAILED' && (
+            {isSuperAdmin && (transaction.status === 'FAILED' || isSuspense) && (
               <div className="mt-4">
                 {!showOverrideSection ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="border-amber-500 text-amber-700 hover:bg-amber-50 hover:text-amber-800 gap-1.5"
-                    onClick={() => setShowOverrideSection(true)}
-                  >
-                    <ShieldAlert className="h-4 w-4" />
-                    Mark as Successful
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="border-amber-500 text-amber-700 hover:bg-amber-50 hover:text-amber-800 gap-1.5"
+                      onClick={() => {
+                        setOverrideTarget('SUCCESS')
+                        setShowOverrideSection(true)
+                      }}
+                    >
+                      <ShieldAlert className="h-4 w-4" />
+                      Mark as Successful
+                    </Button>
+                    {isSuspense && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="border-red-400 text-red-700 hover:bg-red-50 hover:text-red-800 gap-1.5"
+                        onClick={() => {
+                          setOverrideTarget('FAILED')
+                          setShowOverrideSection(true)
+                        }}
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Mark as Failed (refund)
+                      </Button>
+                    )}
+                  </div>
                 ) : (
-                  <div className="p-4 bg-amber-50 border border-amber-300 rounded-lg space-y-3">
+                  <div className={`p-4 border rounded-lg space-y-3 ${
+                    overrideTarget === 'FAILED'
+                      ? 'bg-red-50 border-red-300'
+                      : 'bg-amber-50 border-amber-300'
+                  }`}>
                     <div className="flex items-center gap-2">
-                      <ShieldAlert className="h-5 w-5 text-amber-600" />
-                      <p className="font-semibold text-amber-900 text-sm">
-                        Override Transaction Status
+                      <ShieldAlert className={`h-5 w-5 ${overrideTarget === 'FAILED' ? 'text-red-600' : 'text-amber-600'}`} />
+                      <p className={`font-semibold text-sm ${overrideTarget === 'FAILED' ? 'text-red-900' : 'text-amber-900'}`}>
+                        Override Transaction Status → {overrideTarget}
                       </p>
                     </div>
-                    <p className="text-amber-800 text-xs">
-                      This will force-mark the transaction as <strong>SUCCESS</strong>. This action is
-                      logged and cannot be undone. Only use when you have confirmed with the payment
-                      partner that the transaction was actually completed.
+                    <p className={`text-xs ${overrideTarget === 'FAILED' ? 'text-red-800' : 'text-amber-800'}`}>
+                      {overrideTarget === 'FAILED' ? (
+                        <>
+                          This will mark the transaction as <strong>FAILED</strong> and refund the held
+                          debit. Only use when you have confirmed the partner did <strong>not</strong> pay.
+                        </>
+                      ) : (
+                        <>
+                          This will force-mark the transaction as <strong>SUCCESS</strong>.
+                          {isSuspense
+                            ? ' The held debit stays applied (no re-debit).'
+                            : ' This may re-debit the wallet if it was previously refunded.'}
+                          {' '}Only use when you have confirmed with the payment partner that the
+                          transaction was actually completed.
+                        </>
+                      )}
+                      {' '}This action is logged and cannot be undone.
                     </p>
                     <Textarea
-                      placeholder="Reason for override (e.g. confirmed successful by MTN ops team, ref: INC-1234)"
+                      placeholder={
+                        overrideTarget === 'FAILED'
+                          ? 'Reason (e.g. MTN confirmed failed, ticket INC-1234)'
+                          : 'Reason for override (e.g. confirmed successful by MTN ops team, ref: INC-1234)'
+                      }
                       value={overrideReason}
                       onChange={(e) => setOverrideReason(e.target.value)}
-                      className="text-sm resize-none bg-white border-amber-300 focus-visible:ring-amber-400"
+                      className={`text-sm resize-none bg-white focus-visible:ring-amber-400 ${
+                        overrideTarget === 'FAILED' ? 'border-red-300' : 'border-amber-300'
+                      }`}
                       rows={3}
                     />
                     <div className="flex gap-2 justify-end">
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => { setShowOverrideSection(false); setOverrideReason('') }}
+                        onClick={() => {
+                          setShowOverrideSection(false)
+                          setOverrideReason('')
+                          setOverrideTarget('SUCCESS')
+                        }}
                         disabled={overrideProcessing}
                       >
                         Cancel
                       </Button>
                       <Button
                         size="sm"
-                        className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5"
+                        className={`text-white gap-1.5 ${
+                          overrideTarget === 'FAILED'
+                            ? 'bg-red-600 hover:bg-red-700'
+                            : 'bg-amber-600 hover:bg-amber-700'
+                        }`}
                         onClick={handleStatusOverride}
                         disabled={overrideProcessing || !overrideReason.trim()}
                       >
                         {overrideProcessing ? (
                           <><Loader2 className="h-4 w-4 animate-spin" /> Processing…</>
                         ) : (
-                          <><CheckCircle className="h-4 w-4" /> Confirm Override</>
+                          <><CheckCircle className="h-4 w-4" /> Confirm {overrideTarget}</>
                         )}
                       </Button>
                     </div>
@@ -479,6 +575,7 @@ export const TransactionDetailsModal = ({
                 </div>
                 {/* Balance Information — always show for failed (balance unchanged); otherwise when we have data */}
                 {transaction.status === 'FAILED' ||
+                 isSuspense ||
                  (transaction.balanceBefore != null && transaction.balanceBefore !== '') ||
                  (transaction.balanceAfter != null && transaction.balanceAfter !== '') ? (
                   <>
@@ -505,6 +602,7 @@ export const TransactionDetailsModal = ({
                             if (before != null) return formatAmount(before)
                             return '—'
                           }
+                          // Suspense: show actual post-debit balance (funds held)
                           return transaction.balanceAfter != null && transaction.balanceAfter !== ''
                             ? formatAmount(Number(transaction.balanceAfter))
                             : 'N/A'
@@ -514,6 +612,8 @@ export const TransactionDetailsModal = ({
                     <div className="text-xs text-gray-500 mt-1 italic">
                       {transaction.status === 'FAILED' ? (
                         <span className="text-amber-600 font-medium">No balance change — transaction failed</span>
+                      ) : isSuspense ? (
+                        <span className="text-amber-700 font-medium">Funds held — debit applied pending partner verification</span>
                       ) : (
                         <>* Balance at the time of this transaction</>
                       )}

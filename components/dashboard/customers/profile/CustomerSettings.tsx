@@ -1571,6 +1571,7 @@ const CustomerSettings = ({
             </CardTitle>
             <CardDescription>
               Assign a merchant-specific shortcut after the main RukaPay shortcode. Example: code <strong>9</strong> becomes <strong>*289*9*{'{amount}'}#</strong>.
+              {' '}For Game Bonanza (Betting Tips), set this on the Game Bonanza merchant — USSD uses that digit for the tips menu proxy instead of amount collect.
             </CardDescription>
           </CardHeader>
           <CardContent>

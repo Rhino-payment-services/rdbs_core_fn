@@ -145,6 +145,29 @@ export const getStatusBadgeConfig = (status: string) => {
   return statusConfig[status as keyof typeof statusConfig] || { color: 'bg-gray-100 text-gray-800 border-gray-200', label: status || 'Unknown' }
 }
 
+/** PROCESSING + AMBIGUOUS metadata = funds held pending partner verification */
+export const isAmbiguousSuspense = (transaction: {
+  status?: string | null
+  metadata?: Record<string, unknown> | null
+} | null | undefined): boolean => {
+  if (!transaction || transaction.status !== 'PROCESSING') return false
+  const meta = transaction.metadata || {}
+  return meta.outcomeClass === 'AMBIGUOUS' || !!meta.ambiguousAt
+}
+
+export const getTransactionStatusBadgeConfig = (transaction: {
+  status?: string | null
+  metadata?: Record<string, unknown> | null
+} | null | undefined) => {
+  if (isAmbiguousSuspense(transaction)) {
+    return {
+      color: 'bg-amber-100 text-amber-900 border-amber-300',
+      label: 'Suspense',
+    }
+  }
+  return getStatusBadgeConfig(transaction?.status || '')
+}
+
 /**
  * Resolve the correct merchant name for a user, preferring the wallet's merchant
  * (accurate when a user owns multiple businesses) over the first entry in user.merchants.

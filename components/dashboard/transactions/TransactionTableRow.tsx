@@ -6,10 +6,11 @@ import {
   shortenTransactionId,
   formatAmount,
   formatDate,
-  getStatusBadgeConfig,
+  getTransactionStatusBadgeConfig,
   getTypeDisplay,
   getChannelDisplay,
   isPlatformRevenueLiquidationTx,
+  isAmbiguousSuspense,
 } from '@/lib/utils/transactions'
 import {
   isOwnWalletTransfer,
@@ -46,18 +47,21 @@ export const TransactionTableRow = ({
     txMeta.queuePosition ??
     txMeta.queueIndex
   const hasDebitAudit = txMeta.debitAppliedAt || txMeta.debitAmount != null
-  const hasRefundAudit = txMeta.refundAppliedAt || txMeta.refundAmount != null
+  const hasRefundAudit =
+    !isAmbiguousSuspense(transaction) &&
+    (txMeta.refundAppliedAt || txMeta.refundAmount != null)
+  const isSuspense = isAmbiguousSuspense(transaction)
 
   return (
     <TableRow key={transaction.id}>
       <TableCell className="font-medium font-mono text-sm" title={displayReference || transaction.id}>
         <div className="flex flex-col">
           <span>{shortenTransactionId(displayReference || transaction.id)}</span>
-          {(bulkQueuePosition != null || hasDebitAudit || hasRefundAudit) && (
+          {(bulkQueuePosition != null || hasDebitAudit || hasRefundAudit || isSuspense) && (
             <span className="text-[10px] text-gray-500 mt-0.5">
               {bulkQueuePosition != null ? `Q#${String(bulkQueuePosition)} ` : ''}
               {hasDebitAudit ? 'Debited ' : ''}
-              {hasRefundAudit ? 'Refunded' : ''}
+              {isSuspense ? 'Held' : hasRefundAudit ? 'Refunded' : ''}
             </span>
           )}
         </div>
@@ -125,7 +129,7 @@ function ChannelCell({ transaction }: { transaction: any }) {
 }
 
 function StatusCell({ transaction }: { transaction: any }) {
-  const statusConfig = getStatusBadgeConfig(transaction.status)
+  const statusConfig = getTransactionStatusBadgeConfig(transaction)
   return (
     <TableCell>
       <Badge className={`${statusConfig.color} border`}>{statusConfig.label}</Badge>

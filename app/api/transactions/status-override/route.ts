@@ -21,7 +21,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { transactionId, reason } = body;
+    const { transactionId, reason, targetStatus } = body;
 
     if (!transactionId || !reason?.trim()) {
       return NextResponse.json(
@@ -30,9 +30,14 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    const resolvedTarget =
+      targetStatus === 'FAILED' || targetStatus === 'SUCCESS'
+        ? targetStatus
+        : 'SUCCESS';
+
     const response = await axios.patch(
       `${API_URL}/transactions/${transactionId}/status-override`,
-      { reason },
+      { reason, targetStatus: resolvedTarget },
       {
         headers: {
           Authorization: `Bearer ${session.accessToken}`,
