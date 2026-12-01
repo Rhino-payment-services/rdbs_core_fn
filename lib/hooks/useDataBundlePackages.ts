@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 
 export type DataBundleNetwork = 'MTN' | 'AIRTEL' | 'LYCA';
 export type DataBundleUnit = 'MB' | 'GB';
-export type DataBundleValidity = 'Day' | 'Week' | 'Month';
+export type DataBundleValidity = 'Day' | 'Week' | 'Month' | 'NonExpiry';
 
 export interface DataBundlePackage {
   id: string;
