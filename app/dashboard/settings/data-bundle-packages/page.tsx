@@ -328,6 +328,7 @@ export default function DataBundlePackagesPage() {
                   <SelectItem value="Day">Day</SelectItem>
                   <SelectItem value="Week">Week</SelectItem>
                   <SelectItem value="Month">Month</SelectItem>
+                  <SelectItem value="NonExpiry">No Expiry (NonExpiry)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
