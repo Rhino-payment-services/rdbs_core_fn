@@ -364,10 +364,16 @@ export function resolvePaymentPartnerLabel(tx: any): string | null {
 
   const extPaymentPartner = tx?.partnerMapping?.partner || null
 
+  const payoutDetails =
+    metadata.payoutDetails && typeof metadata.payoutDetails === 'object'
+      ? (metadata.payoutDetails as Record<string, unknown>)
+      : null
+
   const rawMnoProvider =
     metadata.mnoProvider ||
     metadata.network ||
     metadata.operator ||
+    payoutDetails?.mobileMoneyNetwork ||
     metadata.counterpartyInfo?.provider ||
     metadata.counterpartyInfo?.providerName ||
     metadata.counterpartyInfo?.mnoProvider ||
@@ -551,13 +557,54 @@ export function normalizePartyInfoForDisplay(info: any, tx: any, side: PartySide
     const institutionLine =
       info.institutionLine ||
       ([code && `Code ${code}`, instName].filter(Boolean).join(' · ') || undefined)
+    const partnerName = String(
+      info.name ||
+        metadata.apiPartnerName ||
+        metadata.partnerName ||
+        tx?.partner?.partnerName ||
+        tx?.wallet?.partner?.partnerName ||
+        '',
+    ).trim()
     return {
       ...info,
+      name: partnerName || info.name || 'API Partner',
       type: 'PARTNER',
       contact: null,
       institutionLine,
       institutionCode: info.institutionCode ?? (code || null),
       institutionName: info.institutionName ?? (instName || null),
+    }
+  }
+
+  if (type === 'LIQUIDATION' && side === 'receiver') {
+    const details =
+      metadata.payoutDetails && typeof metadata.payoutDetails === 'object'
+        ? (metadata.payoutDetails as Record<string, unknown>)
+        : {}
+    const phone = String(
+      details.mobileMoneyPhone || metadata.phoneNumber || info.contact || '',
+    ).trim()
+    const recipientName = String(
+      details.mobileMoneyRecipientName ||
+        metadata.recipientName ||
+        metadata.receiverName ||
+        info.name ||
+        '',
+    ).trim()
+    const network = String(
+      details.mobileMoneyNetwork || metadata.mnoProvider || metadata.network || '',
+    ).trim()
+    return {
+      ...info,
+      name:
+        recipientName ||
+        [network, phone].filter(Boolean).join(' ') ||
+        info.name ||
+        'Mobile money payout',
+      contact: phone || info.contact || null,
+      type: info.type || 'EXTERNAL_MNO',
+      merchantCode: null,
+      merchantName: null,
     }
   }
 
