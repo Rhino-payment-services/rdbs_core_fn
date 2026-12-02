@@ -6,7 +6,16 @@ import { toast } from 'sonner';
 
 export type DataBundleNetwork = 'MTN' | 'AIRTEL' | 'LYCA';
 export type DataBundleUnit = 'MB' | 'GB';
-export type DataBundleValidity = 'Day' | 'Week' | 'Month';
+export type DataBundleValidity = 'Day' | 'Week' | 'Month' | 'NonExpiry';
+
+/** Customer-facing label; NonExpiry catalogues as No Expiry. */
+export function validityLabel(validity: string): string {
+  if (validity === 'NonExpiry' || validity === 'Freedom') return 'No Expiry';
+  if (validity === 'Day') return 'Daily';
+  if (validity === 'Week') return 'Weekly';
+  if (validity === 'Month') return 'Monthly';
+  return validity;
+}
 
 export interface DataBundlePackage {
   id: string;
