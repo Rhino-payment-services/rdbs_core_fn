@@ -6,6 +6,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Calendar, Download, Loader2, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useState } from 'react'
+
+export type ExportDateBasis = 'created' | 'revenue'
 
 interface ExportDialogProps {
   isOpen: boolean
@@ -15,7 +18,7 @@ interface ExportDialogProps {
   isExporting: boolean
   onStartDateChange: (date: string) => void
   onEndDateChange: (date: string) => void
-  onExport: (startDate: string, endDate: string) => Promise<void>
+  onExport: (startDate: string, endDate: string, dateBasis: ExportDateBasis) => Promise<void>
   title?: string
   description?: string
   exportButtonLabel?: string
@@ -34,6 +37,11 @@ export const ExportDialog = ({
   description = "Exports transactions by created date. Each row's RukaPay Fee matches the dashboard fee when available; the revenue summary sheet still uses booked platform revenue totals (same as Dashboard / Transaction Ledgers).",
   exportButtonLabel = 'Export Transactions',
 }: ExportDialogProps) => {
+  const [dateBasis, setDateBasis] = useState<ExportDateBasis>('created')
+  const isRevenue = dateBasis === 'revenue'
+  const startLabel = isRevenue ? 'Revenue Start Date' : 'Start Date'
+  const endLabel = isRevenue ? 'Revenue End Date' : 'End Date'
+
   const handleExport = async () => {
     if (!exportStartDate || !exportEndDate) {
       toast.error('Please select both start and end dates')
@@ -43,13 +51,14 @@ export const ExportDialog = ({
       toast.error('Start date must be before end date')
       return
     }
-    await onExport(exportStartDate, exportEndDate)
+    await onExport(exportStartDate, exportEndDate, dateBasis)
     onOpenChange(false)
   }
 
   const handleCancel = () => {
     onStartDateChange("")
     onEndDateChange("")
+    setDateBasis('created')
     onOpenChange(false)
   }
 
@@ -61,12 +70,40 @@ export const ExportDialog = ({
             <Calendar className="h-5 w-5" />
             {title}
           </DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription>
+            {isRevenue
+              ? 'Exports one row per booked RukaPay revenue accrual, filtered by the date the revenue was credited (Africa/Kampala). The RukaPay Fee column sums exactly to the Dashboard / Platform Revenue booked total. Use this for Finance reconciliation.'
+              : description}
+          </DialogDescription>
         </DialogHeader>
         
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label htmlFor="export-start-date">Start Date</Label>
+            <Label>Date basis</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant={isRevenue ? 'outline' : 'default'}
+                className={!isRevenue ? 'bg-[#08163d] hover:bg-[#0a1f4f]' : ''}
+                onClick={() => setDateBasis('created')}
+                disabled={isExporting}
+              >
+                Transaction date
+              </Button>
+              <Button
+                type="button"
+                variant={isRevenue ? 'default' : 'outline'}
+                className={isRevenue ? 'bg-[#08163d] hover:bg-[#0a1f4f]' : ''}
+                onClick={() => setDateBasis('revenue')}
+                disabled={isExporting}
+              >
+                Revenue date (Finance)
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="export-start-date">{startLabel}</Label>
             <Input
               id="export-start-date"
               type="date"
@@ -77,7 +114,7 @@ export const ExportDialog = ({
           </div>
           
           <div className="space-y-2">
-            <Label htmlFor="export-end-date">End Date</Label>
+            <Label htmlFor="export-end-date">{endLabel}</Label>
             <Input
               id="export-end-date"
               type="date"

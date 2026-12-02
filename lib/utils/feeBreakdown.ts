@@ -116,21 +116,33 @@ function isInternalRukapayOnlyFeeTransaction(tx: {
  */
 export function normalizeFeeBreakdown(transaction: {
   fee?: number | string | null
+  amount?: number | string | null
+  netAmount?: number | string | null
   rukapayFee?: number | string | null
   thirdPartyFee?: number | string | null
   governmentTax?: number | string | null
   processingFee?: number | string | null
   networkFee?: number | string | null
   complianceFee?: number | string | null
+  feeBreakdown?: Record<string, unknown> | null
+  type?: string | null
+  mode?: string | null
   metadata?: {
     feeBreakdown?: Record<string, unknown>
     gatewayPartnerRukapayFee?: number | string | null
     gatewayPartnerMnoFee?: number | string | null
     gatewayPartnerTelecomCharge?: number | string | null
+    liquidationTelecomFeeAmount?: number | string | null
+    liquidationRukapayFeeAmount?: number | string | null
+    liquidationFeeAmount?: number | string | null
+    liquidationPayoutMode?: string | null
   } | null
 }): NormalizedFeeBreakdown {
   const metadata = transaction?.metadata || {}
-  const feeBreakdown = metadata.feeBreakdown || {}
+  const feeBreakdown = {
+    ...((transaction?.feeBreakdown as Record<string, unknown>) || {}),
+    ...((metadata.feeBreakdown as Record<string, unknown>) || {}),
+  }
 
   if (isAirtimeFaceValueLedger(transaction)) {
     const rukapayFee = resolveAirtimeFaceValueRukapayFee(transaction, feeBreakdown)
@@ -154,7 +166,7 @@ export function normalizeFeeBreakdown(transaction: {
   let rukapayFee = pickFee(
     feeBreakdown.rukapayFee,
     transaction?.rukapayFee,
-    metadata.gatewayPartnerRukapayFee,
+    metadata.liquidationRukapayFeeAmount ?? metadata.gatewayPartnerRukapayFee,
   )
   if (
     rukapayFee === 0 &&
@@ -165,10 +177,11 @@ export function normalizeFeeBreakdown(transaction: {
     rukapayFee = Number(transaction.rukapayFee)
   }
 
-  const partnerFee = pickFee(
+  let partnerFee = pickFee(
     feeBreakdown.partnerFee ?? feeBreakdown.thirdPartyFee,
-    transaction?.thirdPartyFee,
-    metadata.gatewayPartnerMnoFee ?? metadata.gatewayPartnerTelecomCharge,
+    // Prefer explicit partner fee only; telecom is handled separately below.
+    null,
+    metadata.gatewayPartnerMnoFee,
   )
 
   const governmentTax = pickFee(
@@ -183,8 +196,44 @@ export function normalizeFeeBreakdown(transaction: {
   const complianceFee = finiteOrZero(
     feeBreakdown.complianceFee ?? transaction?.complianceFee,
   )
-  const telecomBankCharge = finiteOrZero(
-    feeBreakdown.telecomBankCharge ?? metadata.gatewayPartnerTelecomCharge,
+  let telecomBankCharge = finiteOrZero(
+    feeBreakdown.telecomBankCharge ??
+      metadata.liquidationTelecomFeeAmount ??
+      metadata.gatewayPartnerTelecomCharge,
+  )
+
+  // Legacy partner liquidations stored MNO/bank rail cost only in thirdPartyFee.
+  const thirdParty = finiteOrZero(transaction?.thirdPartyFee)
+  const isLiquidation = String(transaction?.type || '').toUpperCase() === 'LIQUIDATION'
+  if (isLiquidation && telecomBankCharge === 0 && thirdParty > 0) {
+    telecomBankCharge = thirdParty
+    if (Math.abs(partnerFee - thirdParty) < 0.01) {
+      partnerFee = 0
+    }
+  } else if (!isLiquidation && partnerFee === 0 && thirdParty > 0) {
+    partnerFee = thirdParty
+  }
+
+  // Residual telecom backfill is for liquidation / MNO-rail rows only (avoid stealing partner fee).
+  const modeUpper = String(
+    transaction?.mode || metadata.liquidationPayoutMode || '',
+  ).toUpperCase()
+  const allowTelecomResidual =
+    isLiquidation ||
+    modeUpper.includes('MNO') ||
+    modeUpper.includes('BANK')
+
+  const amount = finiteOrZero(transaction?.amount)
+  const netAmount = finiteOrZero(transaction?.netAmount)
+  const impliedDebitFee =
+    amount > 0 && netAmount > amount
+      ? Number((netAmount - amount).toFixed(2))
+      : 0
+  const storedFee = Math.max(
+    finiteOrZero(
+      feeBreakdown.totalFee ?? metadata.liquidationFeeAmount ?? transaction?.fee,
+    ),
+    isLiquidation ? impliedDebitFee : 0,
   )
 
   let totalFee: number
@@ -199,10 +248,38 @@ export function normalizeFeeBreakdown(transaction: {
       networkFee +
       complianceFee +
       telecomBankCharge
+    // Prefer persisted aggregate fee when components under-count (missing telecom split).
     totalFee =
-      calculatedTotalFees !== 0
-        ? calculatedTotalFees
-        : finiteOrZero(transaction?.fee)
+      storedFee > 0 && (calculatedTotalFees === 0 || storedFee > calculatedTotalFees + 0.009)
+        ? storedFee
+        : calculatedTotalFees !== 0
+          ? calculatedTotalFees
+          : storedFee
+  }
+  if (isLiquidation && impliedDebitFee > totalFee + 0.009) {
+    totalFee = impliedDebitFee
+  }
+
+  // Backfill telecom from residual so Net/Total match wallet debit on old LIQ rows.
+  if (
+    allowTelecomResidual &&
+    telecomBankCharge === 0 &&
+    totalFee > 0 &&
+    Math.abs(partnerFee) < 0.01
+  ) {
+    const residual = Number(
+      (
+        totalFee -
+        rukapayFee -
+        governmentTax -
+        processingFee -
+        networkFee -
+        complianceFee
+      ).toFixed(2),
+    )
+    if (residual >= 0.01) {
+      telecomBankCharge = residual
+    }
   }
 
   // When only aggregate fee is persisted, attribute residual to RukaPay fee (signed)

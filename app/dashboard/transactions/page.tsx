@@ -32,7 +32,7 @@ import { TransactionFilters } from '@/components/dashboard/transactions/Transact
 import { TransactionTable } from '@/components/dashboard/transactions/TransactionTable'
 import { TransactionDetailsModal } from '@/components/dashboard/transactions/TransactionDetailsModal'
 import { ReversalModal } from '@/components/dashboard/transactions/ReversalModal'
-import { ExportDialog } from '@/components/dashboard/transactions/ExportDialog'
+import { ExportDialog, type ExportDateBasis } from '@/components/dashboard/transactions/ExportDialog'
 import { StatusCheckModal } from '@/components/dashboard/transactions/StatusCheckModal'
 import { GenerateStatementDialog } from '@/components/dashboard/statements/GenerateStatementDialog'
 import { Button } from '@/components/ui/button'
@@ -374,7 +374,12 @@ const TransactionsPage = () => {
 
   // Export transactions — export-all uses server CSV stream (RukaSente-style blob).
   // Current page keeps the local Excel workbook path.
-  const exportTransactionsToCSV = async (exportAll: boolean = false, customStartDate?: string, customEndDate?: string) => {
+  const exportTransactionsToCSV = async (
+    exportAll: boolean = false,
+    customStartDate?: string,
+    customEndDate?: string,
+    dateBasis: ExportDateBasis = 'created',
+  ) => {
     setIsExporting(true)
     try {
       // Use custom dates if provided, otherwise use current filters
@@ -382,9 +387,20 @@ const TransactionsPage = () => {
       const exportEnd = customEndDate || endDate
 
       if (exportAll) {
+        // 'revenue' basis: one row per booked revenue accrual, filtered by creditedAt,
+        // so the RukaPay Fee column sums to the dashboard booked revenue (Finance recon).
+        const dateParams =
+          dateBasis === 'revenue'
+            ? {
+                revenueStartDate: exportStart || undefined,
+                revenueEndDate: exportEnd || undefined,
+              }
+            : {
+                startDate: exportStart || undefined,
+                endDate: exportEnd || undefined,
+              }
         await downloadTransactionsExport({
-          startDate: exportStart || undefined,
-          endDate: exportEnd || undefined,
+          ...dateParams,
           status: statusFilter || undefined,
           type: typeFilter || undefined,
         })
@@ -1011,8 +1027,8 @@ const TransactionsPage = () => {
         isExporting={isExporting}
         onStartDateChange={setExportStartDate}
         onEndDateChange={setExportEndDate}
-        onExport={async (startDate, endDate) => {
-          await exportTransactionsToCSV(true, startDate, endDate)
+        onExport={async (startDate, endDate, dateBasis) => {
+          await exportTransactionsToCSV(true, startDate, endDate, dateBasis)
           setExportStartDate("")
           setExportEndDate("")
         }}
