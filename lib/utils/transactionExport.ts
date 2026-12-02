@@ -48,6 +48,9 @@ async function parseBlobError(error: unknown): Promise<Error> {
 export type TransactionExportFilters = {
   startDate?: string
   endDate?: string
+  /** Filter by revenue credited date (platform_revenue_entries.creditedAt) — Finance recon. */
+  revenueStartDate?: string
+  revenueEndDate?: string
   status?: string
   type?: string
   direction?: string
