@@ -12,6 +12,7 @@ import {
   DataBundlePackageInput,
   DataBundleUnit,
   DataBundleValidity,
+  validityLabel,
   useCreateDataBundlePackage,
   useDataBundlePackages,
   useUpdateDataBundlePackage,
@@ -113,7 +114,8 @@ export default function DataBundlePackagesPage() {
       productName: pkg.productName,
       quantity: String(Number(pkg.quantity)),
       unit: pkg.unit,
-      validity: pkg.validity,
+      // Legacy seed used Freedom before AT confirmed NonExpiry.
+      validity: pkg.validity === 'Freedom' ? 'NonExpiry' : pkg.validity,
       providerCost: String(Number(pkg.providerCost)),
       sellingPrice: String(Number(pkg.sellingPrice)),
       isActive: pkg.isActive,
@@ -212,7 +214,7 @@ export default function DataBundlePackagesPage() {
                       <td className="py-2 pr-4">{pkg.network}</td>
                       <td className="py-2 pr-4">
                         {Number(pkg.quantity)}
-                        {pkg.unit} / {pkg.validity}
+                        {pkg.unit} / {validityLabel(pkg.validity)}
                       </td>
                       <td className="py-2 pr-4 text-right">{formatUgx(pkg.providerCost)}</td>
                       <td className="py-2 pr-4 text-right font-medium">
@@ -325,9 +327,10 @@ export default function DataBundlePackagesPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Day">Day</SelectItem>
-                  <SelectItem value="Week">Week</SelectItem>
-                  <SelectItem value="Month">Month</SelectItem>
+                  <SelectItem value="Day">Daily</SelectItem>
+                  <SelectItem value="Week">Weekly</SelectItem>
+                  <SelectItem value="Month">Monthly</SelectItem>
+                  <SelectItem value="NonExpiry">No Expiry</SelectItem>
                 </SelectContent>
               </Select>
             </div>
